@@ -19,6 +19,7 @@
   };
 
   const CACHE_MAX = 2500;
+  const CACHE_VERSION = 2;
   const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(+n) ? +n : lo));
 
   function hostFromUrl(url) {
@@ -257,6 +258,24 @@
   }
 
   /**
+   * Computes a simple average color for an opaque CSS gradient (linear/radial/conic).
+   * Returns null if any stop is translucent or unparseable.
+   */
+  function averageGradientColor(bgImage) {
+    if (!bgImage || typeof bgImage !== 'string') return null;
+    if (!/gradient\(/i.test(bgImage) || /url\(/i.test(bgImage)) return null;
+    const tokens = bgImage.match(CSS_COLOR_TOKEN_RE);
+    if (!tokens || tokens.length < 2) return null;
+    let r = 0, g = 0, b = 0, n = 0;
+    for (const tok of tokens) {
+      const c = parseColor(tok);
+      if (!c || c.a < 0.85) return null;
+      r += c.r; g += c.g; b += c.b; n++;
+    }
+    return n >= 2 ? { r: r / n, g: g / n, b: b / n, a: 1 } : null;
+  }
+
+  /**
    * Core fail-safe classifier:
    * Only returns verdict 'glare' when a page is genuinely a bright, low-saturation white surface
    * with dark text — never mangling already-dark, modern tinted, or media-heavy pages.
@@ -288,6 +307,10 @@
 
     if (Number.isFinite(s.mediaCoverage) && s.mediaCoverage >= 0.55) {
       return { verdict: 'safe', reason: 'media-app', label: 'Media/canvas app' };
+    }
+
+    if (Number.isFinite(s.bgImageCoverage) && s.bgImageCoverage >= 0.50) {
+      return { verdict: 'safe', reason: 'bg-media', label: 'Image backdrop — auto-dim handles bright strips' };
     }
 
     if (bgLum === null) {
@@ -472,7 +495,7 @@
     const pages = Object.assign({}, c.pages);
     const hosts = Object.assign({}, c.hosts);
     if (!pageKey || !host || (verdict !== 'glare' && verdict !== 'safe')) {
-      return { pages, hosts };
+      return { v: CACHE_VERSION, pages, hosts };
     }
     const prev = pages[pageKey];
     pages[pageKey] = verdict;
@@ -486,14 +509,15 @@
     if (keys.length > CACHE_MAX) {
       const trimmed = {};
       for (const k of keys.slice(keys.length - CACHE_MAX)) trimmed[k] = pages[k];
-      return { pages: trimmed, hosts };
+      return { v: CACHE_VERSION, pages: trimmed, hosts };
     }
-    return { pages, hosts };
+    return { v: CACHE_VERSION, pages, hosts };
   }
 
   root.GG = {
     DEFAULTS,
     CACHE_MAX,
+    CACHE_VERSION,
     clamp,
     hostFromUrl,
     pageKeyFromUrl,
@@ -502,6 +526,7 @@
     isPolicyActive,
     parseColor,
     compositeOver,
+    averageGradientColor,
     luminanceRGB,
     saturationRGB,
     median,

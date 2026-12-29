@@ -127,13 +127,33 @@
     } catch (_) {}
   }
 
+  function normalizeCache(raw) {
+    if (raw && typeof raw === 'object' && raw.v === GG.CACHE_VERSION) {
+      return { v: GG.CACHE_VERSION, pages: raw.pages || {}, hosts: raw.hosts || {} };
+    }
+    return { v: GG.CACHE_VERSION, pages: {}, hosts: {} };
+  }
+
   function readEffectiveBgAt(x, y) {
     let el;
     try { el = document.elementFromPoint(x, y); } catch (_) { return null; }
     const layers = [];
     while (el) {
       try {
-        const c = GG.parseColor(getComputedStyle(el).backgroundColor);
+        const cs = getComputedStyle(el);
+        const bgImg = cs.backgroundImage || 'none';
+        if (bgImg !== 'none') {
+          if (/url\(/i.test(bgImg)) {
+            // Do not see through photo/artwork background layers into a hidden white <body>.
+            return { kind: 'bg-image' };
+          }
+          const grad = GG.averageGradientColor(bgImg);
+          if (grad) {
+            layers.push(grad);
+            break;
+          }
+        }
+        const c = GG.parseColor(cs.backgroundColor);
         if (c && c.a > 0.02) {
           layers.push(c);
           if (c.a >= 0.98) break;
@@ -145,7 +165,7 @@
     for (let i = layers.length - 1; i >= 0; i--) {
       acc = GG.compositeOver(layers[i], acc);
     }
-    return acc;
+    return { kind: 'color', color: acc };
   }
 
   function readRootEffectiveBg() {
@@ -272,13 +292,21 @@
     const ys = [0.22, 0.5, 0.78];
     const sampleLums = [];
     const brightColors = [];
+    let bgImageHits = 0;
+    let totalPoints = 0;
     const th = GG.clamp(settings.threshold, 0.55, 0.95);
 
     if (vw > 0 && vh > 0) {
       for (const fx of xs) {
         for (const fy of ys) {
-          const c = readEffectiveBgAt(Math.round(vw * fx), Math.round(vh * fy));
-          if (!c) continue;
+          totalPoints++;
+          const sample = readEffectiveBgAt(Math.round(vw * fx), Math.round(vh * fy));
+          if (!sample) continue;
+          if (sample.kind === 'bg-image') {
+            bgImageHits++;
+            continue;
+          }
+          const c = sample.color;
           const lum = GG.luminanceRGB(c);
           sampleLums.push(lum);
           if (lum >= th) brightColors.push(c);
@@ -287,6 +315,7 @@
     }
 
     const medianBgLum = GG.median(sampleLums);
+    const bgImageCoverage = totalPoints > 0 ? bgImageHits / totalPoints : 0;
     const brightFraction = sampleLums.length ? brightColors.length / sampleLums.length : 0;
     const lowSatCount = brightColors.filter((c) => GG.saturationRGB(c) <= 0.18).length;
     const lowSatFraction = brightColors.length ? lowSatCount / brightColors.length : 1;
@@ -297,8 +326,9 @@
       hasDarkThemeAttr,
       hasDarkMediaCss: hasDarkMediaStylesheet(),
       systemDark,
-      rootBgLum: rootBg.lum,
+      rootBgLum: (sampleLums.length === 0 && bgImageHits > 0) ? null : rootBg.lum,
       medianBgLum,
+      bgImageCoverage,
       brightFraction,
       lowSatFraction,
       medianTextLum: sampleTextLuminance(),
@@ -503,7 +533,7 @@
     const bg = GG.parseColor(cs.backgroundColor);
     const bgImg = cs.backgroundImage || 'none';
     const hasBgUrl = bgImg !== 'none' && /url\(/i.test(bgImg);
-    const opaqueWhiteBg = bg && bg.a >= 0.65 && GG.luminanceRGB(bg) >= th && GG.saturationRGB(bg) <= 0.16;
+    const opaqueWhiteBg = bg && bg.a >= 0.85 && GG.luminanceRGB(bg) >= th && GG.saturationRGB(bg) <= 0.16;
     const brightGradient = !opaqueWhiteBg && bgImg !== 'none' && GG.isBrightLowSatGradient(bgImg, th);
 
     if (opaqueWhiteBg || brightGradient) {
@@ -623,7 +653,8 @@
     const res = GG.classifySignals(signals, settings.threshold);
     lastResult = res;
 
-    if (persist && host && (res.verdict === 'glare' || res.verdict === 'safe')) {
+    const persistNow = persist && (document.readyState === 'complete' || signals.medianTextLum !== null);
+    if (persistNow && host && (res.verdict === 'glare' || res.verdict === 'safe')) {
       const prev = cache.pages && cache.pages[pageKey];
       if (prev !== res.verdict) {
         cache = GG.recordCache(cache, pageKey, host, res.verdict);
@@ -701,7 +732,7 @@
   chrome.storage.local.get(['settings', 'cache'], (got) => {
     settings = Object.assign({}, GG.DEFAULTS, got.settings || {});
     settings.sites = Object.assign({}, (got.settings && got.settings.sites) || {});
-    cache = (got.cache && typeof got.cache === 'object') ? got.cache : { pages: {}, hosts: {} };
+    cache = normalizeCache(got.cache);
     prePaint();
     scheduleMeasure();
     watchThemeAttrs();
@@ -725,9 +756,7 @@
       settings.sites = Object.assign({}, settings.sites || {});
     }
     if (changes.cache) {
-      cache = (changes.cache.newValue && typeof changes.cache.newValue === 'object')
-        ? changes.cache.newValue
-        : { pages: {}, hosts: {} };
+      cache = normalizeCache(changes.cache.newValue);
     }
     if (document.body) {
       const override = GG.siteOverride(settings, host);

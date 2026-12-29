@@ -242,7 +242,7 @@
   });
 
   $('clearCache').addEventListener('click', async () => {
-    await chrome.storage.local.set({ cache: { pages: {}, hosts: {} } });
+    await chrome.storage.local.set({ cache: { v: GG.CACHE_VERSION, pages: {}, hosts: {} } });
     const btn = $('clearCache');
     btn.textContent = 'Cleared';
     setTimeout(() => { btn.textContent = 'Clear cache'; }, 1100);

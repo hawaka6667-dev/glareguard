@@ -30,7 +30,8 @@
     - 在 `Soft Dark` 转换页面上，仅对反色还原后的白底图片叠加 `brightness(f) invert(1) hue-rotate(180deg)`（严格将 `brightness` 置于 `invert` 前，数学上保证白色降亮而黑色仍保持 `#000000` 不发灰）；
     - 嵌套去重，不会对白框里的二维码图片二次降亮；使用 `IntersectionObserver` 懒检测，滚动零卡顿。
 - **零闪白 & 超低开销**
-  - `document_start` 阶段先用本地缓存（`pages` + 无冲突 `hosts` 先验）进行预绘制，再用 `getComputedStyle`（不受 CSS `filter` 影响）复测，**绝不临时禁用样式表**，彻底消除 FOUC 闪烁。
+  - `document_start` 阶段先用本地缓存（`pages` + 无冲突 `hosts` 先验，含 `CACHE_VERSION` 自动失效机制）进行预绘制，再用 `getComputedStyle`（不受 CSS `filter` 影响）复测，**绝不临时禁用样式表**，彻底消除 FOUC 闪烁。
+  - 采样时遇到 `background-image: url(...)` 立即跳过而非穿透到隐藏的 `body { background: #fff }`，防止深色图库/摄影站在 `auto-dim` 接管前被误判为暴白老站。
   - 隐私说明：**零遥测、零外部服务器上报**（仅申请 `storage` 权限）。若页面内存在跨域白底图片且 `<canvas>` 被 CORS 标记污染，后台 `Service Worker` 会以 `credentials: 'omit'`、`cache: 'force-cache'`、`referrerPolicy: 'no-referrer'`、`redirect: 'error'` 且屏蔽内网/本地地址（SSRF 防护）的方式读取同一张已加载图片的亮度像素（单页最多 40 张，仅在开启 `Auto-dim white patches` 时触发）。
 - **直观可控的弹窗**
   - 顶部直接展示当前站点、命中状态及判定原因（如 `Blinding white glare · legacy-glare` / `Native dark theme · declared-dark`）与实时采样指标（背景亮度、文字亮度、高亮占比、低饱和占比、媒体覆盖率）。

@@ -248,4 +248,25 @@ test('resolveWhiteDimFactor and buildStylesheet handle white-patch dimming safel
   assert.equal(GG.buildStylesheet(GG.DEFAULTS, 'none', { isPdf: true, whiteDimFactor: 0.78 }), '');
 });
 
+// 13. averageGradientColor, bgImageCoverage, and cache version
+test('averageGradientColor and bgImageCoverage protect photo/gallery sites with white body fallback', () => {
+  const avg = plain(GG.averageGradientColor('linear-gradient(rgb(20, 20, 20), rgb(40, 40, 40))'));
+  assert.deepEqual(avg, { r: 30, g: 30, b: 30, a: 1 });
+  assert.equal(GG.averageGradientColor('linear-gradient(rgba(255, 255, 255, 0.4), rgb(0, 0, 0))'), null);
+
+  // Dark gallery page whose hidden <body> is white, viewport covered 73% by background-image URLs
+  const gallery = GG.classifySignals({
+    rootBgLum: 1.0,
+    medianBgLum: null,
+    bgImageCoverage: 0.73,
+    mediaCoverage: 0.05
+  }, 0.78);
+  assert.equal(gallery.verdict, 'safe');
+  assert.equal(gallery.reason, 'bg-media');
+
+  // Record cache stamps CACHE_VERSION
+  const rec = GG.recordCache({}, 'a.com/', 'a.com', 'safe');
+  assert.equal(rec.v, GG.CACHE_VERSION);
+});
+
 console.log(`ALL ${passed} TESTS PASSED`);

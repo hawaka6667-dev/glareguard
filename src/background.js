@@ -32,10 +32,13 @@ async function setBadge(tabId, action, override) {
 }
 
 chrome.runtime.onInstalled.addListener(async () => {
-  const { settings } = await chrome.storage.local.get('settings');
-  if (!settings) {
-    await chrome.storage.local.set({ settings: GG.DEFAULTS, cache: { pages: {}, hosts: {} } });
+  const { settings, cache } = await chrome.storage.local.get(['settings', 'cache']);
+  const patch = {};
+  if (!settings) patch.settings = GG.DEFAULTS;
+  if (!cache || cache.v !== GG.CACHE_VERSION) {
+    patch.cache = { v: GG.CACHE_VERSION, pages: {}, hosts: {} };
   }
+  if (Object.keys(patch).length) await chrome.storage.local.set(patch);
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
