@@ -60,18 +60,22 @@
     }
 
     const act = diag.action;
+    const dimmed = Number(diag.dimmedCount || 0);
     if (act === 'soft-dark') {
       badge.classList.add('active');
       badgeText.textContent = 'Soft Dark';
     } else if (act === 'warm-dim') {
       badge.classList.add('active');
       badgeText.textContent = 'Warm Dim';
-    } else if (act === 'ambient') {
-      badge.classList.add('safe');
-      badgeText.textContent = 'Ambient';
     } else if (diag.override === 'off') {
       badge.classList.add('off');
       badgeText.textContent = 'Off';
+    } else if (dimmed > 0 && diag.whiteDimActive) {
+      badge.classList.add('active');
+      badgeText.textContent = `White Dim · ${dimmed}`;
+    } else if (act === 'ambient') {
+      badge.classList.add('safe');
+      badgeText.textContent = 'Ambient';
     } else {
       badge.classList.add('safe');
       badgeText.textContent = 'Untouched';
@@ -100,7 +104,7 @@
         ['Bright', pct(sig.brightFraction)],
         ['Low-sat', pct(sig.lowSatFraction)],
         ['Media', pct(sig.mediaCoverage)],
-        ['Threshold', fmt(settings.threshold)]
+        ['White dimmed', String(dimmed)]
       ];
       for (const [k, v] of rows) {
         const span = document.createElement('span');
@@ -138,7 +142,10 @@
     setSlider('warmth', settings.warmth, 0, 100);
     setSlider('dim', settings.dim, 0, 60);
     setSlider('contrast', settings.contrast, -30, 40, (v) => (v > 0 ? `+${v}` : String(v)));
+    setSlider('whiteDimStrength', settings.whiteDimStrength, 0, 50, (v) => `${Math.round(v)}%`);
 
+    $('autoDimWhite').checked = settings.autoDimWhite !== false;
+    $('whiteDimWrap').hidden = settings.autoDimWhite === false;
     $('applyWarmthAll').checked = !!settings.applyWarmthAll;
     $('protectPdf').checked = !!settings.protectPdf;
 
@@ -202,11 +209,16 @@
     }
   });
 
-  ['threshold', 'warmth', 'dim', 'contrast'].forEach((k) => {
+  ['threshold', 'warmth', 'dim', 'contrast', 'whiteDimStrength'].forEach((k) => {
     $(k).addEventListener('input', (e) => {
       settings[k] = Number(e.target.value);
       save();
     });
+  });
+
+  $('autoDimWhite').addEventListener('change', (e) => {
+    settings.autoDimWhite = e.target.checked;
+    save();
   });
 
   $('applyWarmthAll').addEventListener('change', (e) => {

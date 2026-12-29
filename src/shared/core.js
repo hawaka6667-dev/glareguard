@@ -12,6 +12,8 @@
     dim: 8,                     // 0..60
     contrast: 0,                // -30..40
     applyWarmthAll: false,      // apply gentle warmth/dim even on safe sites
+    autoDimWhite: true,         // gently dim blinding-white images/cards on dark or soft-dark pages
+    whiteDimStrength: 22,       // 0..50 (%) -> brightness(1 - strength/100)
     protectPdf: false,
     sites: {}                   // { [host]: 'off' | 'darken' | 'dim' }
   };
@@ -128,6 +130,11 @@
     return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
   }
 
+  /**
+   * HSV saturation (chroma / max) in [0, 1].
+   * Preferred over HSL saturation because HSL blows up near pure white
+   * (e.g. #F8FAFC has HSL S=0.40 vs HSV S=0.016).
+   */
   function saturationRGB(c) {
     if (!c) return 0;
     const r = clamp(c.r, 0, 255) / 255;
@@ -135,10 +142,7 @@
     const b = clamp(c.b, 0, 255) / 255;
     const max = Math.max(r, g, b);
     const min = Math.min(r, g, b);
-    if (max === min) return 0;
-    const d = max - min;
-    const l = (max + min) / 2;
-    return l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    return max === 0 ? 0 : (max - min) / max;
   }
 
   function median(nums) {
@@ -146,6 +150,90 @@
     if (!arr.length) return null;
     const mid = arr.length >> 1;
     return arr.length % 2 ? arr[mid] : (arr[mid - 1] + arr[mid]) / 2;
+  }
+
+  /**
+   * Checks a small RGBA pixel buffer (from canvas / ImageBitmap) to detect
+   * blinding-white images, QR cards, diagrams, or light screenshots while
+   * skipping transparent white-ink logos, dark images, and saturated photos.
+   */
+  function isBlindingWhiteImage(data, width, height, threshold) {
+    if (!data || !width || !height || data.length < width * height * 4) return false;
+    const th = clamp(threshold != null ? threshold : DEFAULTS.threshold, 0.55, 0.95);
+    const total = width * height;
+    let opaque = 0;
+    let white = 0;
+    let lumSum = 0;
+    let borderOpaque = 0;
+    let borderWhite = 0;
+
+    for (let y = 0; y < height; y++) {
+      const onBorderY = y === 0 || y === height - 1;
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        const a = data[i + 3];
+        if (a < 200) continue;
+        opaque++;
+        const c = { r: data[i], g: data[i + 1], b: data[i + 2] };
+        const lum = luminanceRGB(c);
+        const sat = saturationRGB(c);
+        lumSum += lum;
+        const isWhite = lum >= th && sat <= 0.16;
+        if (isWhite) white++;
+        if (onBorderY || x === 0 || x === width - 1) {
+          borderOpaque++;
+          if (isWhite) borderWhite++;
+        }
+      }
+    }
+
+    if (opaque < Math.max(16, total * 0.45)) return false;
+    const whiteRatio = white / opaque;
+    const avgLum = lumSum / opaque;
+    const borderWhiteRatio = borderOpaque > 0 ? borderWhite / borderOpaque : 0;
+
+    if (whiteRatio >= 0.48) return true;
+    if (borderWhiteRatio >= 0.75 && whiteRatio >= 0.34 && avgLum >= 0.58) return true;
+    return false;
+  }
+
+  /**
+   * Returns true when a CSS gradient background consists solely of bright,
+   * low-saturation opaque stops (e.g. subtle #FFFFFF -> #F5F7FA card fills).
+   */
+  const CSS_COLOR_TOKEN_RE = /rgba?\([^)]+\)|color\(\s*srgb\s+[^)]+\)/gi;
+  function isBrightLowSatGradient(bgImage, threshold) {
+    if (!bgImage || typeof bgImage !== 'string') return false;
+    if (!/gradient\(/i.test(bgImage) || /url\(/i.test(bgImage)) return false;
+    const tokens = bgImage.match(CSS_COLOR_TOKEN_RE);
+    if (!tokens || tokens.length < 2) return false;
+    const th = clamp(threshold != null ? threshold : DEFAULTS.threshold, 0.55, 0.95);
+    let brightCount = 0;
+    for (const tok of tokens) {
+      const c = parseColor(tok);
+      if (!c || c.a < 0.65) return false;
+      const lum = luminanceRGB(c);
+      const sat = saturationRGB(c);
+      if (lum < th - 0.04 || sat > 0.16) return false;
+      brightCount++;
+    }
+    return brightCount >= 2;
+  }
+
+  /**
+   * Returns CSS brightness factor (e.g. 0.78) when auto-dimming of white patches
+   * should run right now, or null when inactive.
+   */
+  function resolveWhiteDimFactor(settings, host, action, systemDark, date) {
+    const s = Object.assign({}, DEFAULTS, settings || {});
+    if (!s.enabled || !s.autoDimWhite) return null;
+    const override = siteOverride(s, host);
+    if (override === 'off') return null;
+    if (action === 'warm-dim') return null; // Whole page is already uniformly dimmed.
+    if (action === 'none' && !isPolicyActive(s, systemDark, date)) return null;
+    const strength = clamp(s.whiteDimStrength, 0, 50);
+    if (strength <= 0) return null;
+    return clamp(1 - strength / 100, 0.50, 0.99);
   }
 
   const DARK_TOKEN_RE = /(?:^|[-_\s])(dark|darkmode|dark-mode|dark-theme|theme-dark|night|night-mode|obsidian)(?:$|[-_\s])/i;
@@ -319,33 +407,46 @@
     const isTop = !opts || opts.isTop !== false;
     const isPdf = !!(opts && opts.isPdf);
     const rootBgTransparent = !!(opts && opts.rootBgTransparent);
-
-    if (action === 'none') return '';
-
-    const filter = buildFilterValue(settings, action);
-    if (!filter) return '';
+    const whiteDim = opts && Number.isFinite(opts.whiteDimFactor) ? clamp(opts.whiteDimFactor, 0.50, 0.99) : null;
 
     if (isPdf) {
-      if (!settings.protectPdf) return '';
-      return `html{filter:${filter} !important;color-scheme:dark !important;background-color:#ffffff !important;}`;
+      if (action === 'none' || !settings.protectPdf) return '';
+      const pdfFilter = buildFilterValue(settings, action);
+      return pdfFilter ? `html{filter:${pdfFilter} !important;color-scheme:dark !important;background-color:#ffffff !important;}` : '';
     }
 
-    if (action === 'ambient') {
-      return isTop ? `html{filter:${filter} !important;}` : '';
+    const rules = [];
+    const filter = action !== 'none' ? buildFilterValue(settings, action) : '';
+
+    if (action === 'ambient' && isTop && filter) {
+      rules.push(`html{filter:${filter} !important;}`);
+    } else if (action === 'warm-dim' && isTop && filter) {
+      rules.push(`html{filter:${filter} !important;}`);
+    } else if (action === 'soft-dark' && filter) {
+      rules.push(
+        `html{color-scheme:dark !important;filter:${filter} !important;${rootBgTransparent ? 'background-color:#ffffff !important;min-height:100vh !important;' : ''}}`,
+        `${MEDIA_SEL}{filter:invert(1) hue-rotate(180deg) !important;}`,
+        `:is(${MEDIA_SEL}) :is(${MEDIA_SEL}){filter:none !important;}`,
+        `[data-gg-keep="1"]{filter:invert(1) hue-rotate(180deg) !important;}`,
+        `${TOP_LAYER_SEL}:is(${MEDIA_SEL},[data-gg-keep="1"]),${TOP_LAYER_SEL} :is(${MEDIA_SEL},[data-gg-wdim="1"],[data-gg-keep="1"]){filter:none !important;}`
+      );
     }
 
-    if (action === 'warm-dim') {
-      return isTop ? `html{filter:${filter} !important;}` : '';
+    if (whiteDim != null) {
+      const f = whiteDim.toFixed(3);
+      if (action === 'soft-dark') {
+        // brightness() MUST precede invert(1) so parent html invert yields f*x (white dims, black stays #000).
+        rules.push(
+          `img[data-gg-wdim="1"],canvas[data-gg-wdim="1"],svg image[data-gg-wdim="1"],[style*="background-image"][data-gg-wdim="1"]{filter:brightness(${f}) invert(1) hue-rotate(180deg) !important;}`
+        );
+      } else {
+        rules.push(
+          `[data-gg-wdim="1"]{filter:brightness(${f}) !important;}`,
+          `[data-gg-wdim="1"] [data-gg-wdim="1"]{filter:none !important;}`
+        );
+      }
     }
 
-    // soft-dark
-    const rules = [
-      `html{color-scheme:dark !important;filter:${filter} !important;${rootBgTransparent ? 'background-color:#ffffff !important;min-height:100vh !important;' : ''}}`,
-      `${MEDIA_SEL}{filter:invert(1) hue-rotate(180deg) !important;}`,
-      `:is(${MEDIA_SEL}) :is(${MEDIA_SEL}){filter:none !important;}`,
-      `[data-gg-keep="1"]{filter:invert(1) hue-rotate(180deg) !important;}`,
-      `${TOP_LAYER_SEL}:is(${MEDIA_SEL},[data-gg-keep="1"]),${TOP_LAYER_SEL} :is(${MEDIA_SEL},[data-gg-keep="1"]){filter:none !important;}`
-    ];
     return rules.join('\n');
   }
 
@@ -408,6 +509,9 @@
     classifySignals,
     siteOverride,
     resolveAction,
+    resolveWhiteDimFactor,
+    isBlindingWhiteImage,
+    isBrightLowSatGradient,
     buildFilterValue,
     buildStylesheet,
     cachedVerdictFor,

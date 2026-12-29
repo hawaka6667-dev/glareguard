@@ -2,7 +2,7 @@
 
 > **专门防没有夜间模式的老式暴白网站** — A lightweight, fail-safe Chrome extension (MV3) that softens blinding `#FFFFFF` legacy pages while leaving modern dark, tinted, and media-heavy sites completely untouched.
 
-![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-blue) ![Zero Network](https://img.shields.io/badge/Telemetry-Zero%20Network%20Calls-brightgreen) ![License: MIT](https://img.shields.io/badge/License-MIT-yellow)
+![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-blue) ![Zero Telemetry](https://img.shields.io/badge/Telemetry-None-brightgreen) ![License: MIT](https://img.shields.io/badge/License-MIT-yellow)
 
 ## 为什么做这个？ (Why GlareGuard?)
 
@@ -24,10 +24,14 @@
 - **两种护眼处理样式**
   - `Soft Dark`（默认）：基于 Material Dark 思路的柔和反色（`#FFFFFF` → 柔和深灰而非死黑），配合 `color-scheme: dark` 同步滚动条与表单控件，精确反向还原图片 / 视频 / Canvas / SVG `<image>` / `iframe` / 已是深色背景的 `<pre><code>` 代码块。
   - `Warm Dim`：不反色，只做温暖降亮处理，适合对排版或图表色彩高度敏感的老旧文档站。
+- **遇到白色自动降亮（Auto-dim white patches）**
+  - 哪怕页面本身已是深色模式，也常常冒出刺眼的白底配图、白底二维码卡片或渐变白框。开启后（默认开启，默认降亮 `22%` 即 `brightness(0.78)`）：
+    - 在深色 / 安全页面上，自动识别并柔和降亮**白底容器/白渐变卡片**（跳过带 `position: fixed` 子元素的大容器防止层级错乱）以及**白底配图 / 二维码图片**（基于 `32×32` 像素采样判断低饱和高亮比例与白边，跳过透明白字 Logo、深色截图与彩色风景照）；
+    - 在 `Soft Dark` 转换页面上，仅对反色还原后的白底图片叠加 `brightness(f) invert(1) hue-rotate(180deg)`（严格将 `brightness` 置于 `invert` 前，数学上保证白色降亮而黑色仍保持 `#000000` 不发灰）；
+    - 嵌套去重，不会对白框里的二维码图片二次降亮；使用 `IntersectionObserver` 懒检测，滚动零卡顿。
 - **零闪白 & 超低开销**
   - `document_start` 阶段先用本地缓存（`pages` + 无冲突 `hosts` 先验）进行预绘制，再用 `getComputedStyle`（不受 CSS `filter` 影响）复测，**绝不临时禁用样式表**，彻底消除 FOUC 闪烁。
-  - 不使用 `subtree: true` 的全局 `MutationObserver`，只监听 `<html>` 主题属性变化。
-  - **零遥测、零远程请求、零额外权限**（仅 `storage`）。
+  - 隐私说明：**零遥测、零外部服务器上报**（仅申请 `storage` 权限）。若页面内存在跨域白底图片且 `<canvas>` 被 CORS 标记污染，后台 `Service Worker` 会以 `credentials: 'omit'`、`cache: 'force-cache'`、`referrerPolicy: 'no-referrer'`、`redirect: 'error'` 且屏蔽内网/本地地址（SSRF 防护）的方式读取同一张已加载图片的亮度像素（单页最多 40 张，仅在开启 `Auto-dim white patches` 时触发）。
 - **直观可控的弹窗**
   - 顶部直接展示当前站点、命中状态及判定原因（如 `Blinding white glare · legacy-glare` / `Native dark theme · declared-dark`）与实时采样指标（背景亮度、文字亮度、高亮占比、低饱和占比、媒体覆盖率）。
   - 一键切换当前站点：`Auto` / `Off` / `Dark` / `Dim`。

@@ -42,11 +42,12 @@ test('compositeOver blends semi-transparent overlays properly', () => {
 });
 
 // 3. luminanceRGB & saturationRGB
-test('luminanceRGB & saturationRGB match WCAG reference points', () => {
+test('luminanceRGB & saturationRGB match WCAG and HSV reference points', () => {
   assert.ok(Math.abs(GG.luminanceRGB({ r: 255, g: 255, b: 255 }) - 1) < 0.001);
   assert.equal(GG.luminanceRGB({ r: 0, g: 0, b: 0 }), 0);
   assert.equal(GG.saturationRGB({ r: 245, g: 245, b: 245 }), 0);
-  assert.ok(GG.saturationRGB({ r: 255, g: 120, b: 120 }) > 0.7);
+  assert.ok(GG.saturationRGB({ r: 242, g: 244, b: 247 }) < 0.03); // Cool near-white must stay low-sat!
+  assert.ok(GG.saturationRGB({ r: 255, g: 120, b: 120 }) > 0.5);
 });
 
 // 4. hasDarkAttribute
@@ -173,6 +174,78 @@ test('hostFromUrl and pageKeyFromUrl reject non-http schemes and strip www', () 
   assert.equal(GG.hostFromUrl('https://www.Example.com/foo/bar'), 'example.com');
   assert.equal(GG.pageKeyFromUrl('https://www.Example.com/Foo/'), 'example.com/foo');
   assert.equal(GG.hostFromUrl('chrome://extensions'), '');
+});
+
+function makeBuffer(w, h, fillFn) {
+  const buf = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const [r, g, b, a] = fillFn(x, y, w, h);
+      const i = (y * w + x) * 4;
+      buf[i] = r; buf[i + 1] = g; buf[i + 2] = b; buf[i + 3] = a;
+    }
+  }
+  return buf;
+}
+
+// 10. isBlindingWhiteImage
+test('isBlindingWhiteImage flags white diagrams/QR cards and skips dark, colorful, and transparent logos', () => {
+  // White box with a yellow ring in the middle (~70% white, white border)
+  const yellowOnWhite = makeBuffer(16, 16, (x, y) => {
+    const dx = x - 7.5, dy = y - 7.5;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 3.5 && dist < 5.5) return [250, 220, 60, 255];
+    return [255, 255, 255, 255];
+  });
+  assert.equal(GG.isBlindingWhiteImage(yellowOnWhite, 16, 16, 0.78), true);
+
+  // QR-like white border with dense dark center (~50% white border)
+  const qrCard = makeBuffer(16, 16, (x, y) => {
+    if (x < 3 || x > 12 || y < 3 || y > 12) return [255, 255, 255, 255];
+    return (x + y) % 2 === 0 ? [20, 20, 20, 255] : [255, 255, 255, 255];
+  });
+  assert.equal(GG.isBlindingWhiteImage(qrCard, 16, 16, 0.78), true);
+
+  // Dark UI screenshot
+  const darkImg = makeBuffer(16, 16, () => [28, 30, 36, 255]);
+  assert.equal(GG.isBlindingWhiteImage(darkImg, 16, 16, 0.78), false);
+
+  // Bright saturated blue sky photo
+  const blueSky = makeBuffer(16, 16, () => [120, 190, 255, 255]);
+  assert.equal(GG.isBlindingWhiteImage(blueSky, 16, 16, 0.78), false);
+
+  // Transparent white-ink logo (mostly alpha 0)
+  const transparentLogo = makeBuffer(16, 16, (x, y) => (x > 6 && x < 10 && y > 6 && y < 10 ? [255, 255, 255, 255] : [0, 0, 0, 0]));
+  assert.equal(GG.isBlindingWhiteImage(transparentLogo, 16, 16, 0.78), false);
+});
+
+// 11. isBrightLowSatGradient
+test('isBrightLowSatGradient catches subtle white-to-gray card gradients only', () => {
+  assert.equal(GG.isBrightLowSatGradient('linear-gradient(rgb(255, 255, 255), rgb(242, 244, 247))', 0.78), true);
+  assert.equal(GG.isBrightLowSatGradient('linear-gradient(rgb(30, 32, 38), rgb(18, 20, 24))', 0.78), false);
+  assert.equal(GG.isBrightLowSatGradient('linear-gradient(rgb(255, 180, 180), rgb(255, 240, 240))', 0.78), false);
+  assert.equal(GG.isBrightLowSatGradient('linear-gradient(rgba(255, 255, 255, 0.2), rgb(255, 255, 255))', 0.78), false);
+});
+
+// 12. resolveWhiteDimFactor & buildStylesheet white-dim rules
+test('resolveWhiteDimFactor and buildStylesheet handle white-patch dimming safely', () => {
+  assert.ok(Math.abs(GG.resolveWhiteDimFactor(GG.DEFAULTS, 'a.com', 'none', true) - 0.78) < 0.001);
+  assert.equal(GG.resolveWhiteDimFactor(Object.assign({}, GG.DEFAULTS, { autoDimWhite: false }), 'a.com', 'none', true), null);
+  assert.equal(GG.resolveWhiteDimFactor(Object.assign({}, GG.DEFAULTS, { sites: { 'a.com': 'off' } }), 'a.com', 'none', true), null);
+  assert.equal(GG.resolveWhiteDimFactor(GG.DEFAULTS, 'a.com', 'warm-dim', true), null);
+  assert.equal(GG.resolveWhiteDimFactor(Object.assign({}, GG.DEFAULTS, { policy: 'system' }), 'a.com', 'none', false), null);
+  assert.ok(Math.abs(GG.resolveWhiteDimFactor(Object.assign({}, GG.DEFAULTS, { policy: 'system', sites: { 'a.com': 'darken' } }), 'a.com', 'soft-dark', false) - 0.78) < 0.001);
+
+  const noneCss = GG.buildStylesheet(GG.DEFAULTS, 'none', { isTop: true, whiteDimFactor: 0.78 });
+  assert.match(noneCss, /\[data-gg-wdim="1"\]\{filter:brightness\(0\.780\) !important;\}/);
+  assert.doesNotMatch(noneCss, /invert\(/);
+
+  // CRITICAL: in soft-dark, brightness(f) MUST precede invert(1) so white dims and black stays #000!
+  const darkCss = GG.buildStylesheet(GG.DEFAULTS, 'soft-dark', { isTop: true, whiteDimFactor: 0.78 });
+  assert.match(darkCss, /filter:brightness\(0\.780\) invert\(1\) hue-rotate\(180deg\) !important;/);
+
+  // PDFs must not emit white-dim rules when protectPdf is false
+  assert.equal(GG.buildStylesheet(GG.DEFAULTS, 'none', { isPdf: true, whiteDimFactor: 0.78 }), '');
 });
 
 console.log(`ALL ${passed} TESTS PASSED`);

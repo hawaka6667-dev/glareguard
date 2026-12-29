@@ -29,7 +29,23 @@
   let lastResult = { verdict: 'unknown', reason: 'pending', label: 'Analyzing…' };
   let lastSignals = null;
   let lastAction = 'none';
+  let lastWhiteDimFactor = null;
   let rootBgTransparent = true;
+
+  const WDIM_ATTR = 'data-gg-wdim';
+  const WDIM_SAMPLE_DIM = 32;
+  const WDIM_MEDIA_SEL = 'img,video,canvas,embed,object[data],svg image,iframe,[style*="background-image"][style*="url("],[style*="background:"][style*="url("]';
+  const WDIM_CONTAINER_SEL = 'div,section,aside,article,main,figure,table,td,th,form,pre,code,blockquote,ul,ol,dialog,header,footer,nav,svg,[role="dialog"],[role="region"],[class*="card" i],[class*="qr" i],[class*="modal" i],[class*="box" i],[class*="panel" i],[class*="banner" i]';
+  let sampledImgSrc = new WeakMap();
+  let sampledBgUrl = new WeakMap();
+  let boxCheckedTag = new WeakMap();
+  const remoteWaiters = new Map();
+  let sampleCanvas = null;
+  let whiteDimObserver = null;
+  let bodyNodeObserver = null;
+  let whiteScanTimer = null;
+  let remoteImgBudget = 40;
+  let lastThresholdUsed = GG.DEFAULTS.threshold;
 
   const isPdf = () =>
     document.contentType === 'application/pdf' ||
@@ -53,21 +69,47 @@
 
   function applyAction(action) {
     lastAction = action;
-    if (action === 'none') {
+    const whiteDimFactor = isPdf()
+      ? null
+      : GG.resolveWhiteDimFactor(settings, host, action, systemDark, new Date());
+    lastWhiteDimFactor = whiteDimFactor;
+
+    if (action === 'none' && whiteDimFactor == null) {
       clearStyle();
+      stopWhiteDimWatchers();
+      clearWhiteDimMarks();
       reportState();
       return;
     }
+
     const css = GG.buildStylesheet(settings, action, {
       isTop: TOP,
       isPdf: isPdf(),
-      rootBgTransparent
+      rootBgTransparent,
+      whiteDimFactor
     });
     if (!css) {
       clearStyle();
     } else {
       ensureStyle().textContent = css;
       if (action === 'soft-dark') markAlreadyDarkCodeBlocks();
+    }
+
+    if (whiteDimFactor != null) {
+      const thNow = GG.clamp(settings.threshold, 0.55, 0.95);
+      if (Math.abs(thNow - lastThresholdUsed) > 0.005) {
+        lastThresholdUsed = thNow;
+        clearWhiteDimMarks();
+      }
+      if (action === 'soft-dark') {
+        // Soft-dark already inverts CSS backgrounds; only dim bright media items.
+        clearContainerWhiteMarks();
+      }
+      scheduleWhiteDimScan(80);
+      startWhiteDimWatchers();
+    } else {
+      stopWhiteDimWatchers();
+      clearWhiteDimMarks();
     }
     reportState();
   }
@@ -246,7 +288,7 @@
 
     const medianBgLum = GG.median(sampleLums);
     const brightFraction = sampleLums.length ? brightColors.length / sampleLums.length : 0;
-    const lowSatCount = brightColors.filter((c) => GG.saturationRGB(c) <= 0.28).length;
+    const lowSatCount = brightColors.filter((c) => GG.saturationRGB(c) <= 0.18).length;
     const lowSatFraction = brightColors.length ? lowSatCount / brightColors.length : 1;
 
     return {
@@ -280,6 +322,289 @@
         }
       } catch (_) {}
     }
+  }
+
+  function clearWhiteDimMarks() {
+    try {
+      for (const el of document.querySelectorAll(`[${WDIM_ATTR}]`)) {
+        el.removeAttribute(WDIM_ATTR);
+        el.removeAttribute('data-gg-wdim-kind');
+      }
+    } catch (_) {}
+  }
+
+  function clearContainerWhiteMarks() {
+    try {
+      for (const el of document.querySelectorAll('[data-gg-wdim-kind="box"]')) {
+        el.removeAttribute(WDIM_ATTR);
+        el.removeAttribute('data-gg-wdim-kind');
+      }
+    } catch (_) {}
+  }
+
+  function resetWhiteDimCaches() {
+    clearWhiteDimMarks();
+    remoteWaiters.clear();
+    sampledImgSrc = new WeakMap();
+    sampledBgUrl = new WeakMap();
+    boxCheckedTag = new WeakMap();
+    remoteImgBudget = 40;
+  }
+
+  function countDimmedWhite() {
+    try { return document.querySelectorAll(`[${WDIM_ATTR}="1"]`).length; } catch (_) { return 0; }
+  }
+
+  function hasFixedDescendant(el) {
+    let n = 0;
+    try {
+      for (const d of el.querySelectorAll('*')) {
+        if (++n > 120) return true;
+        if (getComputedStyle(d).position === 'fixed') return true;
+      }
+    } catch (_) {
+      return true;
+    }
+    return false;
+  }
+
+  function isLargeEnoughForDim(rect) {
+    if (!rect || rect.width < 44 || rect.height < 36) return false;
+    return rect.width * rect.height >= 4000;
+  }
+
+  function sampleDrawableWhite(drawable, w, h, th) {
+    if (!w || !h || w < 32 || h < 32) return false;
+    try {
+      const scale = Math.min(1, WDIM_SAMPLE_DIM / Math.max(w, h));
+      const cw = Math.max(1, Math.round(w * scale));
+      const ch = Math.max(1, Math.round(h * scale));
+      sampleCanvas = sampleCanvas || document.createElement('canvas');
+      sampleCanvas.width = cw;
+      sampleCanvas.height = ch;
+      const ctx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return null;
+      ctx.clearRect(0, 0, cw, ch);
+      ctx.drawImage(drawable, 0, 0, cw, ch);
+      return GG.isBlindingWhiteImage(ctx.getImageData(0, 0, cw, ch).data, cw, ch, th);
+    } catch (e) {
+      if (e && e.name === 'SecurityError') return 'tainted';
+      return null;
+    }
+  }
+
+  function applyWhiteMark(el, kind, isWhite) {
+    if (!el || !el.isConnected) return;
+    if (isWhite) {
+      if (el.parentElement && el.parentElement.closest(`[${WDIM_ATTR}="1"]`)) return;
+      if (lastAction === 'soft-dark' && kind === 'box') return;
+      el.setAttribute(WDIM_ATTR, '1');
+      el.setAttribute('data-gg-wdim-kind', kind);
+    } else {
+      el.removeAttribute(WDIM_ATTR);
+      el.removeAttribute('data-gg-wdim-kind');
+    }
+  }
+
+  function requestRemoteWhiteCheck(url, targetEl, kind, th) {
+    if (!url || /\.svg(\?|$)/i.test(url)) return;
+    const reqKey = `${th.toFixed(2)}|${url}`;
+    const existing = remoteWaiters.get(reqKey);
+    if (existing) {
+      existing.push({ el: targetEl, kind, url });
+      return;
+    }
+    if (remoteImgBudget <= 0) return;
+    remoteWaiters.set(reqKey, [{ el: targetEl, kind, url }]);
+    remoteImgBudget--;
+    try {
+      chrome.runtime.sendMessage({ type: 'gg:sampleImg', url, threshold: th })
+        .catch(() => null)
+        .then((res) => {
+          const waiters = remoteWaiters.get(reqKey) || [];
+          remoteWaiters.delete(reqKey);
+          if (!res || res.isWhite == null || lastWhiteDimFactor == null) return;
+          if (Math.abs(th - GG.clamp(settings.threshold, 0.55, 0.95)) > 0.005) return;
+          for (const w of waiters) {
+            if (w.kind === 'img' && (w.el.currentSrc || w.el.src) !== w.url) continue;
+            applyWhiteMark(w.el, w.kind, res.isWhite);
+          }
+        })
+        .catch(() => { remoteWaiters.delete(reqKey); });
+    } catch (_) {
+      remoteWaiters.delete(reqKey);
+    }
+  }
+
+  function checkImageWhite(img, th) {
+    if (!img || !img.isConnected || lastWhiteDimFactor == null) return;
+    if (img.parentElement && img.parentElement.closest(`[${WDIM_ATTR}="1"]`)) return;
+    if (lastAction === 'soft-dark') {
+      if (img.parentElement && (img.parentElement.closest(WDIM_MEDIA_SEL) || img.parentElement.closest('[data-gg-keep="1"]'))) return;
+    }
+    const r = img.getBoundingClientRect();
+    if (!isLargeEnoughForDim(r)) return;
+    if (!img.complete || !img.naturalWidth) {
+      img.addEventListener('load', () => checkImageWhite(img, GG.clamp(settings.threshold, 0.55, 0.95)), { once: true });
+      return;
+    }
+    const src = img.currentSrc || img.src || '';
+    if (!src) return;
+    const tag = `${th.toFixed(2)}|${src}`;
+    if (sampledImgSrc.get(img) === tag) return;
+    sampledImgSrc.set(img, tag);
+
+    const verdict = sampleDrawableWhite(img, img.naturalWidth, img.naturalHeight, th);
+    if (verdict === 'tainted') {
+      requestRemoteWhiteCheck(src, img, 'img', th);
+      return;
+    }
+    if (verdict !== null) applyWhiteMark(img, 'img', verdict);
+  }
+
+  function checkBgUrlWhite(el, bgImage, th) {
+    if (!bgImage || (bgImage.match(/url\(/gi) || []).length !== 1) return;
+    const m = /url\(["']?([^"')]+)["']?\)/i.exec(bgImage);
+    if (!m) return;
+    let url = '';
+    try { url = new URL(m[1], location.href).href; } catch (_) { return; }
+    const tag = `${th.toFixed(2)}|${url}`;
+    if (sampledBgUrl.get(el) === tag) return;
+    sampledBgUrl.set(el, tag);
+    const kind = lastAction === 'soft-dark' ? 'img' : 'box';
+    const probe = new Image();
+    probe.onload = () => {
+      if (!el.isConnected || lastWhiteDimFactor == null) return;
+      const verdict = sampleDrawableWhite(probe, probe.naturalWidth, probe.naturalHeight, th);
+      if (verdict === 'tainted') {
+        requestRemoteWhiteCheck(url, el, kind, th);
+        return;
+      }
+      if (verdict === true) applyWhiteMark(el, kind, true);
+    };
+    probe.src = url;
+  }
+
+  function checkBoxWhite(el, th, viewArea, force) {
+    if (!el || !el.isConnected || lastWhiteDimFactor == null || lastAction === 'soft-dark') return;
+    if (el === document.body || el === document.documentElement) return;
+    if (el.parentElement && el.parentElement.closest(`[${WDIM_ATTR}="1"]`)) return;
+    const thKey = th.toFixed(2);
+    if (!force && boxCheckedTag.get(el) === thKey) return;
+    const r = el.getBoundingClientRect();
+    if (!isLargeEnoughForDim(r)) return;
+    // Skip giant page wrappers; full-page white is handled by classifySignals().
+    if (viewArea > 0 && r.width * r.height > viewArea * 0.72) return;
+    let cs;
+    try { cs = getComputedStyle(el); } catch (_) { return; }
+    if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.15) return;
+    boxCheckedTag.set(el, thKey);
+
+    const bg = GG.parseColor(cs.backgroundColor);
+    const bgImg = cs.backgroundImage || 'none';
+    const hasBgUrl = bgImg !== 'none' && /url\(/i.test(bgImg);
+    const opaqueWhiteBg = bg && bg.a >= 0.65 && GG.luminanceRGB(bg) >= th && GG.saturationRGB(bg) <= 0.16;
+    const brightGradient = !opaqueWhiteBg && bgImg !== 'none' && GG.isBrightLowSatGradient(bgImg, th);
+
+    if (opaqueWhiteBg || brightGradient) {
+      if (hasFixedDescendant(el)) return;
+      for (const child of el.querySelectorAll(`[${WDIM_ATTR}="1"]`)) {
+        child.removeAttribute(WDIM_ATTR);
+        child.removeAttribute('data-gg-wdim-kind');
+      }
+      applyWhiteMark(el, 'box', true);
+      return;
+    }
+
+    if (hasBgUrl && !hasFixedDescendant(el)) {
+      checkBgUrlWhite(el, bgImg, th);
+    }
+  }
+
+  function scanWhitePatches(force) {
+    if (!document.body || lastWhiteDimFactor == null) return;
+    const vw = window.innerWidth || 0;
+    const vh = window.innerHeight || 0;
+    const viewArea = vw * vh;
+    const th = GG.clamp(settings.threshold, 0.55, 0.95);
+
+    // 1. Scan bright-white CSS containers first (tree order) on non-soft-dark pages.
+    if (lastAction !== 'soft-dark') {
+      let boxes;
+      try { boxes = document.querySelectorAll(WDIM_CONTAINER_SEL); } catch (_) { boxes = []; }
+      const limit = Math.min(boxes.length, 600);
+      for (let i = 0; i < limit; i++) {
+        checkBoxWhite(boxes[i], th, viewArea, force);
+      }
+    }
+
+    // 2. Scan visible or near-viewport images (skip any inside an already-dimmed white box).
+    let imgs;
+    try { imgs = document.querySelectorAll('img'); } catch (_) { imgs = []; }
+    for (let i = 0; i < Math.min(imgs.length, 200); i++) {
+      const img = imgs[i];
+      if (whiteDimObserver) whiteDimObserver.observe(img);
+      const r = img.getBoundingClientRect();
+      if (r.bottom < -250 || r.top > vh + 400) continue;
+      checkImageWhite(img, th);
+    }
+
+    // 3. In soft-dark mode, also check inline style background-image URLs.
+    if (lastAction === 'soft-dark') {
+      let bgs;
+      try { bgs = document.querySelectorAll('[style*="background-image"][style*="url("]'); } catch (_) { bgs = []; }
+      for (let i = 0; i < Math.min(bgs.length, 80); i++) {
+        const el = bgs[i];
+        if (el.parentElement && (el.parentElement.closest(WDIM_MEDIA_SEL) || el.parentElement.closest('[data-gg-keep="1"]'))) continue;
+        const r = el.getBoundingClientRect();
+        if (!isLargeEnoughForDim(r)) continue;
+        checkBgUrlWhite(el, getComputedStyle(el).backgroundImage, th);
+      }
+    }
+  }
+
+  function scheduleWhiteDimScan(ms, force) {
+    clearTimeout(whiteScanTimer);
+    whiteScanTimer = setTimeout(() => scanWhitePatches(!!force), ms);
+  }
+
+  function startWhiteDimWatchers() {
+    if (!document.body) return;
+    if (!whiteDimObserver && typeof IntersectionObserver === 'function') {
+      whiteDimObserver = new IntersectionObserver((entries) => {
+        if (lastWhiteDimFactor == null) return;
+        const th = GG.clamp(settings.threshold, 0.55, 0.95);
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const t = entry.target;
+          if (t.tagName === 'IMG') checkImageWhite(t, th);
+        }
+      }, { rootMargin: '200px 0px' });
+    }
+    if (!bodyNodeObserver && typeof MutationObserver === 'function') {
+      bodyNodeObserver = new MutationObserver((records) => {
+        if (lastWhiteDimFactor == null) return;
+        let hasNew = false;
+        for (const rec of records) {
+          if (rec.addedNodes && rec.addedNodes.length) {
+            for (const n of rec.addedNodes) {
+              if (n.nodeType === 1) { hasNew = true; break; }
+            }
+          }
+          if (hasNew) break;
+        }
+        if (hasNew) scheduleWhiteDimScan(600, false);
+      });
+      try {
+        bodyNodeObserver.observe(document.body, { childList: true, subtree: true });
+      } catch (_) {}
+    }
+  }
+
+  function stopWhiteDimWatchers() {
+    clearTimeout(whiteScanTimer);
+    if (whiteDimObserver) { whiteDimObserver.disconnect(); whiteDimObserver = null; }
+    if (bodyNodeObserver) { bodyNodeObserver.disconnect(); bodyNodeObserver = null; }
   }
 
   function detectAndApply(persist) {
@@ -362,10 +687,12 @@
     } catch (_) {}
     window.addEventListener('popstate', () => {
       pageKey = GG.pageKeyFromUrl(location.href) || pageKey;
+      remoteImgBudget = 40;
       debounced();
     });
     window.addEventListener('hashchange', () => {
       pageKey = GG.pageKeyFromUrl(location.href) || pageKey;
+      remoteImgBudget = 40;
       debounced();
     });
   }
@@ -428,17 +755,23 @@
         action: lastAction,
         result: lastResult,
         signals: lastSignals,
-        isPdf: isPdf()
+        isPdf: isPdf(),
+        whiteDimActive: lastWhiteDimFactor != null,
+        dimmedCount: countDimmedWhite()
       });
       return true;
     }
     if (msg.type === 'gg:remeasure') {
+      resetWhiteDimCaches();
       detectAndApply(true);
+      scheduleWhiteDimScan(40, true);
       sendResponse({
         ok: true,
         action: lastAction,
         result: lastResult,
-        signals: lastSignals
+        signals: lastSignals,
+        whiteDimActive: lastWhiteDimFactor != null,
+        dimmedCount: countDimmedWhite()
       });
       return true;
     }
