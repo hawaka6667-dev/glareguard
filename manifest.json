@@ -1,0 +1,76 @@
+{
+  "manifest_version": 3,
+  "name": "GlareGuard (DisplayDial Mod)",
+  "short_name": "GlareGuard",
+  "version": "1.0.0",
+  "description": "Softens legacy blinding-white websites while leaving modern dark and comfortable pages untouched. Zero telemetry, zero network calls.",
+  "minimum_chrome_version": "111",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "GlareGuard",
+    "default_popup": "src/popup/index.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "exclude_matches": [
+        "https://challenges.cloudflare.com/*",
+        "https://*.hcaptcha.com/*",
+        "https://hcaptcha.com/*",
+        "https://www.google.com/recaptcha/*",
+        "https://recaptcha.google.com/*",
+        "https://www.recaptcha.net/*",
+        "https://js.stripe.com/*",
+        "https://hooks.stripe.com/*",
+        "https://cdn.plaid.com/*"
+      ],
+      "js": [
+        "src/shared/core.js",
+        "src/content.js"
+      ],
+      "all_frames": true,
+      "match_about_blank": false,
+      "run_at": "document_start"
+    }
+  ],
+  "commands": {
+    "toggle-enabled": {
+      "description": "Turn GlareGuard on or off globally",
+      "suggested_key": {
+        "default": "Alt+Shift+D"
+      }
+    },
+    "cycle-site": {
+      "description": "Cycle current site: Auto / Off / Darken",
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      }
+    },
+    "toggle-style": {
+      "description": "Switch style: Soft Dark / Warm Dim",
+      "suggested_key": {
+        "default": "Alt+Shift+M"
+      }
+    }
+  }
+}
