@@ -313,4 +313,22 @@ test('videoCoverage prevents inverting dark video player chrome on light wrapper
   assert.equal(adArticle.verdict, 'glare');
 });
 
+// 16. mixed light+dark page auto-fallback to warm-dim
+test('mixed light+dark pages (hasDarkChrome) use warm-dim instead of inverting dark UI white', () => {
+  const mixed = GG.classifySignals({
+    medianBgLum: 0.89,
+    brightFraction: 1.0,
+    lowSatFraction: 1.0,
+    medianTextLum: 0.0,
+    mediaCoverage: 0.0,
+    videoCoverage: 0.0,
+    hasDarkChrome: true
+  }, 0.67);
+  assert.equal(mixed.verdict, 'mixed');
+  assert.equal(mixed.reason, 'mixed-theme');
+  assert.equal(GG.resolveAction(GG.DEFAULTS, 'artificialanalysis.ai', 'mixed', true), 'warm-dim');
+  // Explicit per-site Dark override still wins when user requests it.
+  assert.equal(GG.resolveAction(Object.assign({}, GG.DEFAULTS, { sites: { 'artificialanalysis.ai': 'darken' } }), 'artificialanalysis.ai', 'mixed', true), 'soft-dark');
+});
+
 console.log(`ALL ${passed} TESTS PASSED`);

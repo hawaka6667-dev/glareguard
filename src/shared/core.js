@@ -19,7 +19,7 @@
   };
 
   const CACHE_MAX = 2500;
-  const CACHE_VERSION = 2;
+  const CACHE_VERSION = 3;
   const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(+n) ? +n : lo));
 
   function hostFromUrl(url) {
@@ -347,6 +347,11 @@
       if (lowSatFraction < 0.45) {
         return { verdict: 'safe', reason: 'colored-surface', label: 'Colorful surface — left alone' };
       }
+      if (s.hasDarkChrome) {
+        // Mixed light+dark pages (e.g. dark navbar/table header + light body) must NOT be inverted
+        // with soft-dark, or dark elements flip into blinding white. Use warm-dim instead.
+        return { verdict: 'mixed', reason: 'mixed-theme', label: 'Mixed light & dark — warm dim' };
+      }
       return { verdict: 'glare', reason: 'legacy-glare', label: 'Blinding white glare' };
     }
 
@@ -377,6 +382,10 @@
     if (override === 'dim') return 'warm-dim';
 
     if (!isPolicyActive(s, systemDark, date)) return 'none';
+
+    if (verdict === 'mixed') {
+      return 'warm-dim';
+    }
 
     if (verdict === 'glare') {
       return s.style === 'warm-dim' ? 'warm-dim' : 'soft-dark';

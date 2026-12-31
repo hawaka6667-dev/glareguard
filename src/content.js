@@ -266,6 +266,38 @@
     return false;
   }
 
+  function measureDarkChrome() {
+    const vw = window.innerWidth || 0;
+    const vh = window.innerHeight || 0;
+    const viewArea = vw * vh;
+    if (viewArea <= 0 || !document.body) return false;
+    const SEL = 'header,nav,footer,aside,thead,th,[role="banner"],[role="navigation"],[role="toolbar"],[class*="header" i],[class*="navbar" i],[class*="topbar" i],[class*="sidebar" i],[class*="player" i]';
+    let nodes;
+    try { nodes = document.querySelectorAll(SEL); } catch (_) { return false; }
+    let darkArea = 0;
+    const limit = Math.min(nodes.length, 200);
+    for (let i = 0; i < limit; i++) {
+      const el = nodes[i];
+      if (el === document.body || el === document.documentElement) continue;
+      let r;
+      try { r = el.getBoundingClientRect(); } catch (_) { continue; }
+      if (r.width < 120 || r.height < 28 || r.width * r.height < 6000) continue;
+      const ix = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0));
+      const iy = Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
+      if (ix * iy <= 0) continue;
+      try {
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.25) continue;
+        const bg = GG.parseColor(cs.backgroundColor);
+        if (bg && bg.a >= 0.75 && GG.luminanceRGB(bg) <= 0.22) {
+          darkArea += ix * iy;
+          if (darkArea >= viewArea * 0.04) return true;
+        }
+      } catch (_) {}
+    }
+    return false;
+  }
+
   function declaredScheme() {
     // Avoid reading GlareGuard's own injected `html { color-scheme: dark !important }` during soft-dark.
     if (lastAction !== 'soft-dark') {
@@ -349,7 +381,8 @@
       lowSatFraction,
       medianTextLum: sampleTextLuminance(),
       mediaCoverage: mediaStats.mediaCoverage,
-      videoCoverage: mediaStats.videoCoverage
+      videoCoverage: mediaStats.videoCoverage,
+      hasDarkChrome: measureDarkChrome()
     };
   }
 
@@ -699,10 +732,11 @@
     lastResult = res;
 
     const persistNow = persist && (document.readyState === 'complete' || signals.medianTextLum !== null);
-    if (persistNow && host && (res.verdict === 'glare' || res.verdict === 'safe')) {
+    if (persistNow && host && (res.verdict === 'glare' || res.verdict === 'safe' || res.verdict === 'mixed')) {
       const prev = cache.pages && cache.pages[pageKey];
-      if (prev !== res.verdict) {
-        cache = GG.recordCache(cache, pageKey, host, res.verdict);
+      const cacheVerdict = res.verdict === 'mixed' ? 'safe' : res.verdict;
+      if (prev !== cacheVerdict) {
+        cache = GG.recordCache(cache, pageKey, host, cacheVerdict);
         chrome.storage.local.set({ cache }).catch(() => {});
       }
     }
