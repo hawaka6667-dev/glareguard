@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "GlareGuard (DisplayDial Mod)",
   "short_name": "GlareGuard",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Softens legacy blinding-white websites and gently dims stray white images/cards on dark pages. Zero telemetry.",
   "minimum_chrome_version": "111",
   "icons": {

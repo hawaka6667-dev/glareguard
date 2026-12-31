@@ -225,10 +225,11 @@
     const vw = window.innerWidth || 0;
     const vh = window.innerHeight || 0;
     const viewArea = vw * vh;
-    if (viewArea <= 0) return 0;
+    if (viewArea <= 0) return { mediaCoverage: 0, videoCoverage: 0 };
     let total = 0;
+    let videoTotal = 0;
     let nodes;
-    try { nodes = document.querySelectorAll('video, canvas, embed, object[data]'); } catch (_) { return 0; }
+    try { nodes = document.querySelectorAll('video, canvas, embed, object[data]'); } catch (_) { return { mediaCoverage: 0, videoCoverage: 0 }; }
     for (let i = 0; i < Math.min(nodes.length, 40); i++) {
       const el = nodes[i];
       try {
@@ -237,10 +238,15 @@
         const r = el.getBoundingClientRect();
         const ix = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0));
         const iy = Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
-        total += ix * iy;
+        const area = ix * iy;
+        total += area;
+        if (el.tagName === 'VIDEO') videoTotal += area;
       } catch (_) {}
     }
-    return Math.min(1, total / viewArea);
+    return {
+      mediaCoverage: Math.min(1, total / viewArea),
+      videoCoverage: Math.min(1, videoTotal / viewArea)
+    };
   }
 
   function hasDarkMediaStylesheet() {
@@ -261,9 +267,12 @@
   }
 
   function declaredScheme() {
-    let cs = '';
-    try { cs = getComputedStyle(document.documentElement).colorScheme || ''; } catch (_) {}
-    if (cs && cs !== 'normal') return cs;
+    // Avoid reading GlareGuard's own injected `html { color-scheme: dark !important }` during soft-dark.
+    if (lastAction !== 'soft-dark') {
+      let cs = '';
+      try { cs = getComputedStyle(document.documentElement).colorScheme || ''; } catch (_) {}
+      if (cs && cs !== 'normal') return cs;
+    }
     const meta = document.querySelector('meta[name="color-scheme"]');
     return (meta && meta.content) || '';
   }
@@ -324,6 +333,8 @@
     const bodyFilter = body ? (getComputedStyle(body).filter || '') : '';
     const rootInverted = GG.hasInvertFilter(htmlFilter) || GG.hasInvertFilter(bodyFilter);
 
+    const mediaStats = measureMediaCoverage();
+
     return {
       darkLock,
       rootInverted,
@@ -337,7 +348,8 @@
       brightFraction,
       lowSatFraction,
       medianTextLum: sampleTextLuminance(),
-      mediaCoverage: measureMediaCoverage()
+      mediaCoverage: mediaStats.mediaCoverage,
+      videoCoverage: mediaStats.videoCoverage
     };
   }
 

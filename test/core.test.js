@@ -288,4 +288,29 @@ test('hasInvertFilter detects active invert filters and protects already-inverte
   assert.equal(inverted.reason, 'already-inverted');
 });
 
+// 15. videoCoverage guard
+test('videoCoverage prevents inverting dark video player chrome on light wrapper pages', () => {
+  const playerPage = GG.classifySignals({
+    medianBgLum: 1.0,
+    brightFraction: 0.67,
+    lowSatFraction: 1.0,
+    medianTextLum: 0.0,
+    mediaCoverage: 0.29,
+    videoCoverage: 0.29
+  }, 0.78);
+  assert.equal(playerPage.verdict, 'safe');
+  assert.equal(playerPage.reason, 'video-player');
+
+  // Tiny video ad (5% viewport) on a legacy white article should still be softened.
+  const adArticle = GG.classifySignals({
+    medianBgLum: 1.0,
+    brightFraction: 0.9,
+    lowSatFraction: 1.0,
+    medianTextLum: 0.02,
+    mediaCoverage: 0.05,
+    videoCoverage: 0.05
+  }, 0.78);
+  assert.equal(adArticle.verdict, 'glare');
+});
+
 console.log(`ALL ${passed} TESTS PASSED`);

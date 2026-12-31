@@ -317,6 +317,10 @@
       return { verdict: 'safe', reason: 'light-text', label: 'Already dark' };
     }
 
+    if (Number.isFinite(s.videoCoverage) && s.videoCoverage >= 0.20) {
+      return { verdict: 'safe', reason: 'video-player', label: 'Video player — left alone' };
+    }
+
     if (Number.isFinite(s.mediaCoverage) && s.mediaCoverage >= 0.55) {
       return { verdict: 'safe', reason: 'media-app', label: 'Media/canvas app' };
     }
