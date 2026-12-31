@@ -275,6 +275,14 @@
     return n >= 2 ? { r: r / n, g: g / n, b: b / n, a: 1 } : null;
   }
 
+  function hasInvertFilter(filterStr) {
+    if (!filterStr || typeof filterStr !== 'string' || filterStr === 'none') return false;
+    const m = /invert\s*\(\s*([\d.]+)(%?)\s*\)/i.exec(filterStr);
+    if (!m) return false;
+    const val = parseFloat(m[1]) * (m[2] ? 0.01 : 1);
+    return Number.isFinite(val) && val >= 0.4;
+  }
+
   /**
    * Core fail-safe classifier:
    * Only returns verdict 'glare' when a page is genuinely a bright, low-saturation white surface
@@ -286,6 +294,10 @@
 
     if (s.darkLock) {
       return { verdict: 'safe', reason: 'dark-lock', label: 'Native dark opt-out' };
+    }
+
+    if (s.rootInverted) {
+      return { verdict: 'safe', reason: 'already-inverted', label: 'Already inverted / dark filter' };
     }
 
     const bgLum = Number.isFinite(s.medianBgLum) ? s.medianBgLum : (Number.isFinite(s.rootBgLum) ? s.rootBgLum : null);
@@ -531,6 +543,7 @@
     saturationRGB,
     median,
     hasDarkAttribute,
+    hasInvertFilter,
     classifySignals,
     siteOverride,
     resolveAction,

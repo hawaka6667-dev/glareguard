@@ -269,4 +269,23 @@ test('averageGradientColor and bgImageCoverage protect photo/gallery sites with 
   assert.equal(rec.v, GG.CACHE_VERSION);
 });
 
+// 14. hasInvertFilter & rootInverted guard
+test('hasInvertFilter detects active invert filters and protects already-inverted dark pages', () => {
+  assert.equal(GG.hasInvertFilter('invert(1) hue-rotate(180deg)'), true);
+  assert.equal(GG.hasInvertFilter('invert(90%)'), true);
+  assert.equal(GG.hasInvertFilter('invert(0)'), false);
+  assert.equal(GG.hasInvertFilter('brightness(0.8)'), false);
+  assert.equal(GG.hasInvertFilter('none'), false);
+
+  const inverted = GG.classifySignals({
+    rootInverted: true,
+    medianBgLum: 1.0,
+    brightFraction: 0.9,
+    lowSatFraction: 1.0,
+    medianTextLum: 0.05
+  }, 0.78);
+  assert.equal(inverted.verdict, 'safe');
+  assert.equal(inverted.reason, 'already-inverted');
+});
+
 console.log(`ALL ${passed} TESTS PASSED`);

@@ -69,7 +69,7 @@
 
   function applyAction(action) {
     lastAction = action;
-    const whiteDimFactor = isPdf()
+    const whiteDimFactor = (isPdf() || (lastSignals && lastSignals.rootInverted))
       ? null
       : GG.resolveWhiteDimFactor(settings, host, action, systemDark, new Date());
     lastWhiteDimFactor = whiteDimFactor;
@@ -320,8 +320,13 @@
     const lowSatCount = brightColors.filter((c) => GG.saturationRGB(c) <= 0.18).length;
     const lowSatFraction = brightColors.length ? lowSatCount / brightColors.length : 1;
 
+    const htmlFilter = (lastAction !== 'soft-dark' && html) ? (getComputedStyle(html).filter || '') : '';
+    const bodyFilter = body ? (getComputedStyle(body).filter || '') : '';
+    const rootInverted = GG.hasInvertFilter(htmlFilter) || GG.hasInvertFilter(bodyFilter);
+
     return {
       darkLock,
+      rootInverted,
       declaredScheme: declaredScheme(),
       hasDarkThemeAttr,
       hasDarkMediaCss: hasDarkMediaStylesheet(),
@@ -423,11 +428,36 @@
     }
   }
 
+  function hasAncestorInvertFilter(el) {
+    let cur = el ? el.parentElement : null;
+    while (cur) {
+      // In soft-dark mode, <html> carries GlareGuard's own invert filter; skip it there.
+      if (lastAction === 'soft-dark' && cur === document.documentElement) break;
+      try {
+        if (GG.hasInvertFilter(getComputedStyle(cur).filter)) return true;
+      } catch (_) {}
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  function hasNonTrivialFilter(el) {
+    try {
+      const f = getComputedStyle(el).filter;
+      return !!(f && f !== 'none');
+    } catch (_) {
+      return true;
+    }
+  }
+
   function applyWhiteMark(el, kind, isWhite) {
     if (!el || !el.isConnected) return;
     if (isWhite) {
       if (el.parentElement && el.parentElement.closest(`[${WDIM_ATTR}="1"]`)) return;
       if (lastAction === 'soft-dark' && kind === 'box') return;
+      // Never clobber an element's own CSS filter (e.g. invert(1) dark mode) or dim inside an inverted ancestor.
+      if (lastAction !== 'soft-dark' && hasNonTrivialFilter(el)) return;
+      if (hasAncestorInvertFilter(el)) return;
       el.setAttribute(WDIM_ATTR, '1');
       el.setAttribute('data-gg-wdim-kind', kind);
     } else {
@@ -528,6 +558,9 @@
     let cs;
     try { cs = getComputedStyle(el); } catch (_) { return; }
     if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.15) return;
+    // Never overwrite an element's own filter (especially filter:invert(1)) or re-dim inside an inverted container.
+    if (cs.filter && cs.filter !== 'none') return;
+    if (hasAncestorInvertFilter(el)) return;
     boxCheckedTag.set(el, thKey);
 
     const bg = GG.parseColor(cs.backgroundColor);
