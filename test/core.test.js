@@ -128,16 +128,17 @@ test('inScheduleWindow handles overnight windows accurately', () => {
   assert.equal(GG.inScheduleWindow('20:00', '07:00', noon), false);
 });
 
-test('resolveAction respects site overrides and policies without hidden flips', () => {
+test('resolveAction defaults to non-inverting warm-dim and respects site overrides', () => {
   const base = Object.assign({}, GG.DEFAULTS, {
     policy: 'system',
     sites: { 'off.example': 'off', 'force.example': 'darken', 'dim.example': 'dim' }
   });
+  assert.equal(GG.DEFAULTS.style, 'warm-dim');
   assert.equal(GG.resolveAction(base, 'off.example', 'glare', true), 'none');
   assert.equal(GG.resolveAction(base, 'force.example', 'safe', false), 'soft-dark');
   assert.equal(GG.resolveAction(base, 'dim.example', 'safe', false), 'warm-dim');
   assert.equal(GG.resolveAction(base, 'normal.example', 'glare', false), 'none');
-  assert.equal(GG.resolveAction(base, 'normal.example', 'glare', true), 'soft-dark');
+  assert.equal(GG.resolveAction(base, 'normal.example', 'glare', true), 'warm-dim');
   assert.equal(GG.resolveAction(base, 'normal.example', 'safe', true), 'none');
   assert.equal(GG.resolveAction(Object.assign({}, base, { applyWarmthAll: true }), 'normal.example', 'safe', true), 'ambient');
 });

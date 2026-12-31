@@ -3,17 +3,16 @@
 
   const DEFAULTS = {
     enabled: true,
-    style: 'soft-dark',         // 'soft-dark' | 'warm-dim'
+    style: 'warm-dim',          // 'warm-dim' (default: zero inversion) | 'soft-dark' (opt-in per site)
     policy: 'always',           // 'always' | 'system' | 'schedule'
     scheduleStart: '20:00',
     scheduleEnd: '07:00',
     threshold: 0.78,            // WCAG relative luminance (0.55..0.95)
     warmth: 12,                 // 0..100
-    dim: 8,                     // 0..60
+    dim: 22,                    // 0..50 (%) unified white-page & white-patch dim strength
     contrast: 0,                // -30..40
-    applyWarmthAll: false,      // apply gentle warmth/dim even on safe sites
-    autoDimWhite: true,         // gently dim blinding-white images/cards on dark or soft-dark pages
-    whiteDimStrength: 22,       // 0..50 (%) -> brightness(1 - strength/100)
+    applyWarmthAll: false,
+    autoDimWhite: true,         // gently dim blinding-white images/cards on dark pages
     protectPdf: false,
     sites: {}                   // { [host]: 'off' | 'darken' | 'dim' }
   };
@@ -232,7 +231,7 @@
     if (override === 'off') return null;
     if (action === 'warm-dim') return null; // Whole page is already uniformly dimmed.
     if (action === 'none' && !isPolicyActive(s, systemDark, date)) return null;
-    const strength = clamp(s.whiteDimStrength, 0, 50);
+    const strength = clamp(s.dim, 0, 50);
     if (strength <= 0) return null;
     return clamp(1 - strength / 100, 0.50, 0.99);
   }
@@ -423,9 +422,10 @@
 
     if (action === 'warm-dim') {
       const c = clamp(0.96 + contrast * 0.004, 0.75, 1.15);
-      const b = clamp(0.82 - dim * 0.006, 0.45, 0.92);
-      const sep = clamp(12 + warmth * 0.48, 0, 65);
-      parts.push(`contrast(${c.toFixed(3)})`, `brightness(${b.toFixed(3)})`, `sepia(${sep.toFixed(1)}%)`);
+      const b = clamp(1 - dim * 0.0085, 0.50, 1.0);
+      const sep = clamp(warmth * 0.55, 0, 65);
+      parts.push(`contrast(${c.toFixed(3)})`, `brightness(${b.toFixed(3)})`);
+      if (sep > 0) parts.push(`sepia(${sep.toFixed(1)}%)`);
       if (warmth > 0) parts.push(`hue-rotate(${(-warmth * 0.06).toFixed(2)}deg)`);
       return parts.join(' ');
     }

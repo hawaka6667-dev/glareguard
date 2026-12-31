@@ -34,7 +34,12 @@ async function setBadge(tabId, action, override) {
 chrome.runtime.onInstalled.addListener(async () => {
   const { settings, cache } = await chrome.storage.local.get(['settings', 'cache']);
   const patch = {};
-  if (!settings) patch.settings = GG.DEFAULTS;
+  if (!settings) {
+    patch.settings = GG.DEFAULTS;
+  } else if (settings.style !== 'warm-dim') {
+    // v2.0.0: Auto is strictly non-inverting warm-dim; Dark is explicit per-site.
+    patch.settings = Object.assign({}, GG.DEFAULTS, settings, { style: 'warm-dim', policy: 'always' });
+  }
   if (!cache || cache.v !== GG.CACHE_VERSION) {
     patch.cache = { v: GG.CACHE_VERSION, pages: {}, hosts: {} };
   }

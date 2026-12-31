@@ -15,9 +15,7 @@
     --muted: #9aa0aa;
     --dim: #6f7580;
     --gold: #ceb06b;
-    --amber: #c98a4b;
     --green: #4ade80;
-    --red: #f87171;
     --r: 10px;
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -34,37 +32,30 @@
     line-height: 1.4;
     -webkit-font-smoothing: antialiased;
   }
-  body { width: 328px; padding: 10px 11px; }
+  body { width: 300px; padding: 12px; }
 
   header {
     display: flex;
     align-items: center;
     gap: 9px;
-    margin-bottom: 8px;
+    margin-bottom: 10px;
   }
-  .logo {
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    flex-shrink: 0;
-  }
+  .logo { width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0; }
   .brand { flex: 1; min-width: 0; }
-  .wordmark { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+  .wordmark { font-size: 14.5px; font-weight: 700; letter-spacing: -0.01em; }
   .wordmark span { color: var(--gold); }
-  .sub { font-size: 10.5px; color: var(--muted); font-family: var(--mono); letter-spacing: 0.02em; }
+  .sub { font-size: 10px; color: var(--muted); font-family: var(--mono); }
 
-  /* Toggle switch */
   .switch {
     appearance: none;
     -webkit-appearance: none;
     position: relative;
-    width: 38px;
-    height: 21px;
+    width: 36px;
+    height: 20px;
     background: #2b303a;
     border: 1px solid var(--line2);
     border-radius: 999px;
     cursor: pointer;
-    transition: background 0.16s, border-color 0.16s;
     flex-shrink: 0;
   }
   .switch::after {
@@ -72,49 +63,33 @@
     position: absolute;
     top: 2px;
     left: 2px;
-    width: 15px;
-    height: 15px;
+    width: 14px;
+    height: 14px;
     border-radius: 50%;
     background: #cfd3da;
-    transition: transform 0.16s, background 0.16s;
+    transition: transform 0.14s, background 0.14s;
   }
-  .switch:checked {
-    background: rgba(206, 176, 107, 0.25);
-    border-color: var(--gold);
-  }
-  .switch:checked::after {
-    transform: translateX(17px);
-    background: var(--gold);
-  }
-  .switch:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .switch:checked { background: rgba(206, 176, 107, 0.25); border-color: var(--gold); }
+  .switch:checked::after { transform: translateX(16px); background: var(--gold); }
 
   .card {
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: var(--r);
-    padding: 8px 10px;
+    padding: 10px;
   }
-  .card + .card { margin-top: 6px; }
-
-  .row { display: flex; align-items: center; gap: 8px; }
-  .between { justify-content: space-between; }
-  .eyebrow {
-    font-family: var(--mono);
-    font-size: 9.5px;
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    color: var(--dim);
-  }
+  .card + .card { margin-top: 8px; }
 
   .status-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    margin-bottom: 8px;
   }
   .host {
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: 11px;
     color: var(--text);
     white-space: nowrap;
     overflow: hidden;
@@ -135,41 +110,30 @@
   }
   .badge.active { color: var(--gold); border-color: rgba(206, 176, 107, 0.4); background: rgba(206, 176, 107, 0.1); }
   .badge.safe { color: var(--green); border-color: rgba(74, 222, 128, 0.35); background: rgba(74, 222, 128, 0.08); }
-  .badge.off { color: var(--muted); }
   .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-
-  .verdict-line {
-    font-size: 11.5px;
-    color: var(--muted);
-    margin: 5px 0 8px;
-  }
-  .verdict-line b { color: var(--text); font-weight: 500; }
 
   .seg {
     display: grid;
+    grid-template-columns: repeat(3, 1fr);
     gap: 3px;
     background: var(--bg);
     border: 1px solid var(--line);
     border-radius: 8px;
     padding: 3px;
   }
-  .seg.cols-4 { grid-template-columns: repeat(4, 1fr); }
-  .seg.cols-3 { grid-template-columns: repeat(3, 1fr); }
-  .seg.cols-2 { grid-template-columns: repeat(2, 1fr); }
   .seg button {
     appearance: none;
     border: 1px solid transparent;
     background: transparent;
     color: var(--muted);
     font-family: var(--sans);
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 500;
     padding: 5px 4px;
     border-radius: 6px;
     cursor: pointer;
-    transition: background 0.12s, color 0.12s, border-color 0.12s;
   }
-  .seg button:hover:not(:disabled) { color: var(--text); background: rgba(255, 255, 255, 0.04); }
+  .seg button:hover:not(:disabled) { color: var(--text); }
   .seg button[aria-pressed="true"] {
     background: rgba(206, 176, 107, 0.16);
     border-color: rgba(206, 176, 107, 0.45);
@@ -177,26 +141,21 @@
   }
   .seg button:disabled { opacity: 0.35; cursor: default; }
 
-  .slider-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 7px 11px;
-  }
-  .field + .field { margin-top: 6px; }
+  .field + .field { margin-top: 9px; }
   .slider-lab {
     display: flex;
     justify-content: space-between;
-    font-size: 11px;
-    margin-bottom: 1px;
+    font-size: 11.5px;
+    margin-bottom: 2px;
   }
   .slider-lab span { color: var(--muted); }
-  .slider-lab b { font-family: var(--mono); font-size: 10.5px; color: var(--gold); font-weight: 500; }
+  .slider-lab b { font-family: var(--mono); font-size: 11px; color: var(--gold); font-weight: 500; }
 
   input[type="range"] {
     -webkit-appearance: none;
     appearance: none;
     width: 100%;
-    height: 14px;
+    height: 15px;
     background: transparent;
     cursor: pointer;
     margin: 0;
@@ -223,75 +182,18 @@
     margin-top: -4.5px;
   }
 
-  .sched-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 7px;
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .sched-row[hidden] { display: none; }
-  .sched-row input[type="time"] {
-    flex: 1;
-    background: var(--bg);
-    color: var(--text);
-    border: 1px solid var(--line2);
-    border-radius: 6px;
-    padding: 3px 6px;
-    font-family: var(--mono);
-    font-size: 11px;
-    color-scheme: dark;
-  }
-
-  .toggles {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    margin-top: 6px;
-    padding-top: 6px;
-    border-top: 1px solid var(--line);
-  }
-  .sub-slider { margin-top: 3px; padding-left: 2px; }
-  .sub-slider[hidden] { display: none; }
   .chk {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 11px;
+    font-size: 11.5px;
     color: var(--muted);
     cursor: pointer;
+    margin-top: 9px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
   }
   .chk input { accent-color: var(--gold); cursor: pointer; }
-
-  .metrics {
-    font-family: var(--mono);
-    font-size: 10px;
-    color: var(--muted);
-    background: var(--bg);
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    padding: 6px 8px;
-    margin-top: 7px;
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 3px 10px;
-  }
-  .metrics[hidden] { display: none; }
-  .metrics span b { color: var(--text); font-weight: 500; }
-
-  .btn {
-    appearance: none;
-    background: var(--panel2);
-    color: var(--text);
-    border: 1px solid var(--line2);
-    border-radius: 7px;
-    padding: 5px 9px;
-    font-size: 11px;
-    cursor: pointer;
-  }
-  .btn:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
-  .btn:disabled { opacity: 0.4; cursor: default; }
 
   .disabled { opacity: 0.45; pointer-events: none; }
 
@@ -302,7 +204,19 @@
     margin-top: 9px;
     padding: 0 2px;
   }
-  .hint-foot { font-family: var(--mono); font-size: 9.5px; color: var(--dim); }
+  .btn {
+    appearance: none;
+    background: var(--panel2);
+    color: var(--text);
+    border: 1px solid var(--line2);
+    border-radius: 7px;
+    padding: 4px 9px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
+  .btn:disabled { opacity: 0.4; cursor: default; }
+  .hint-foot { font-family: var(--mono); font-size: 10px; color: var(--dim); }
 </style>
 </head>
 <body>
@@ -310,102 +224,43 @@
     <img class="logo" src="../../icons/icon-48.png" alt="">
     <div class="brand">
       <div class="wordmark">Glare<span>Guard</span></div>
-      <div class="sub" id="statusSub">Anti-glare for legacy white sites</div>
+      <div class="sub">Auto-dim blinding white</div>
     </div>
     <input type="checkbox" class="switch" id="master" aria-label="Enable GlareGuard">
   </header>
 
   <div id="body">
-    <!-- This site card -->
     <section class="card">
       <div class="status-head">
         <span class="host" id="host">—</span>
         <span class="badge" id="stateBadge"><i class="dot"></i><span id="badgeText">Checking</span></span>
       </div>
-      <div class="verdict-line" id="verdictLine">Measuring page luminance…</div>
-      <div class="eyebrow" style="margin-bottom:5px">This site</div>
-      <div class="seg cols-4" id="siteSeg" role="group" aria-label="Site override">
+      <div class="seg" id="siteSeg" role="group" aria-label="Site mode">
         <button data-v="auto">Auto</button>
         <button data-v="off">Off</button>
         <button data-v="darken">Dark</button>
-        <button data-v="dim">Dim</button>
-      </div>
-      <div class="metrics" id="metricsBox" hidden></div>
-    </section>
-
-    <!-- Protection style & active policy -->
-    <section class="card">
-      <div class="field">
-        <div class="eyebrow" style="margin-bottom:5px">Protection style</div>
-        <div class="seg cols-2" id="styleSeg" role="group" aria-label="Protection style">
-          <button data-v="soft-dark">Soft Dark</button>
-          <button data-v="warm-dim">Warm Dim</button>
-        </div>
-      </div>
-
-      <div class="field">
-        <div class="eyebrow" style="margin-bottom:5px">Active when</div>
-        <div class="seg cols-3" id="policySeg" role="group" aria-label="When protection runs">
-          <button data-v="always">Always</button>
-          <button data-v="system">OS Dark</button>
-          <button data-v="schedule">Schedule</button>
-        </div>
-        <div class="sched-row" id="schedRow" hidden>
-          <input type="time" id="schedStart" aria-label="Schedule start">
-          <span>to</span>
-          <input type="time" id="schedEnd" aria-label="Schedule end">
-        </div>
       </div>
     </section>
 
-    <!-- Tuning sliders -->
     <section class="card">
-      <div class="slider-grid">
-        <div>
-          <div class="slider-lab"><span>Glare threshold</span><b id="thresholdVal">0.78</b></div>
-          <input type="range" id="threshold" min="0.55" max="0.95" step="0.01" aria-label="Glare luminance threshold">
-        </div>
-        <div>
-          <div class="slider-lab"><span>Warmth</span><b id="warmthVal">12</b></div>
-          <input type="range" id="warmth" min="0" max="100" step="1" aria-label="Warmth">
-        </div>
-        <div>
-          <div class="slider-lab"><span>Dim</span><b id="dimVal">8</b></div>
-          <input type="range" id="dim" min="0" max="60" step="1" aria-label="Dim">
-        </div>
-        <div>
-          <div class="slider-lab"><span>Contrast</span><b id="contrastVal">0</b></div>
-          <input type="range" id="contrast" min="-30" max="40" step="1" aria-label="Contrast">
-        </div>
+      <div class="field">
+        <div class="slider-lab"><span>Dim white</span><b id="dimVal">22%</b></div>
+        <input type="range" id="dim" min="0" max="50" step="1" aria-label="Dim white strength">
       </div>
-
-      <div class="toggles">
-        <label class="chk">
-          <span>Auto-dim white patches</span>
-          <input type="checkbox" id="autoDimWhite">
-        </label>
-        <div class="sub-slider" id="whiteDimWrap">
-          <div class="slider-lab"><span>White dim</span><b id="whiteDimStrengthVal">22%</b></div>
-          <input type="range" id="whiteDimStrength" min="0" max="50" step="1" aria-label="White patch dim strength">
-        </div>
-        <label class="chk">
-          <span>Gentle warmth on safe sites</span>
-          <input type="checkbox" id="applyWarmthAll">
-        </label>
-        <label class="chk">
-          <span>Protect bright PDFs</span>
-          <input type="checkbox" id="protectPdf">
-        </label>
+      <div class="field">
+        <div class="slider-lab"><span>Warmth</span><b id="warmthVal">12</b></div>
+        <input type="range" id="warmth" min="0" max="100" step="1" aria-label="Warmth">
       </div>
+      <label class="chk">
+        <span>Dim white images &amp; cards</span>
+        <input type="checkbox" id="autoDimWhite">
+      </label>
     </section>
   </div>
 
   <footer>
-    <div class="row" style="gap:6px">
-      <button class="btn" id="remeasure">Re-scan</button>
-      <button class="btn" id="clearCache">Clear cache</button>
-    </div>
-    <span class="hint-foot" id="version">v1.3.0</span>
+    <button class="btn" id="remeasure">Re-scan</button>
+    <span class="hint-foot" id="version">v2.0.0</span>
   </footer>
 
   <script src="../shared/core.js"></script>
