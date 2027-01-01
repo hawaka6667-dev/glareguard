@@ -332,4 +332,18 @@ test('mixed light+dark pages (hasDarkChrome) use warm-dim instead of inverting d
   assert.equal(GG.resolveAction(Object.assign({}, GG.DEFAULTS, { sites: { 'artificialanalysis.ai': 'darken' } }), 'artificialanalysis.ai', 'mixed', true), 'soft-dark');
 });
 
+// 17. bright tiled body background-image (legacy forum paper tiles)
+test('bright tiled body background-image overrides bg-media skip and applies warm-dim', () => {
+  const forum = GG.classifySignals({
+    rootBgLum: null,
+    medianBgLum: null,
+    bgImageCoverage: 1.0,
+    bodyBgImageIsWhite: true,
+    mediaCoverage: 0.0
+  }, 0.78);
+  assert.equal(forum.verdict, 'glare');
+  assert.equal(forum.reason, 'bright-bg-image');
+  assert.equal(GG.resolveAction(GG.DEFAULTS, '9527acg.ca', forum.verdict, true), 'warm-dim');
+});
+
 console.log(`ALL ${passed} TESTS PASSED`);

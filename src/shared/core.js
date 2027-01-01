@@ -325,6 +325,9 @@
     }
 
     if (Number.isFinite(s.bgImageCoverage) && s.bgImageCoverage >= 0.50) {
+      if (s.bodyBgImageIsWhite === true) {
+        return { verdict: 'glare', reason: 'bright-bg-image', label: 'Bright tiled background' };
+      }
       return { verdict: 'safe', reason: 'bg-media', label: 'Image backdrop — auto-dim handles bright strips' };
     }
 

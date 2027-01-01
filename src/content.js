@@ -46,6 +46,8 @@
   let whiteScanTimer = null;
   let remoteImgBudget = 40;
   let lastThresholdUsed = GG.DEFAULTS.threshold;
+  let bodyBgUrlProbed = '';
+  let bodyBgImageIsWhite = null;
 
   const isPdf = () =>
     document.contentType === 'application/pdf' ||
@@ -382,7 +384,8 @@
       medianTextLum: sampleTextLuminance(),
       mediaCoverage: mediaStats.mediaCoverage,
       videoCoverage: mediaStats.videoCoverage,
-      hasDarkChrome: measureDarkChrome()
+      hasDarkChrome: measureDarkChrome(),
+      bodyBgImageIsWhite
     };
   }
 
@@ -428,6 +431,8 @@
     sampledImgSrc = new WeakMap();
     sampledBgUrl = new WeakMap();
     boxCheckedTag = new WeakMap();
+    bodyBgUrlProbed = '';
+    bodyBgImageIsWhite = null;
     remoteImgBudget = 40;
   }
 
@@ -629,12 +634,53 @@
     }
   }
 
+  function probeBodyBgImageWhite(th) {
+    if (!TOP || !document.body) return;
+    let bgImg = 'none';
+    try { bgImg = getComputedStyle(document.body).backgroundImage || 'none'; } catch (_) { return; }
+    if (!bgImg || bgImg === 'none' || (bgImg.match(/url\(/gi) || []).length !== 1) return;
+    const m = /url\(["']?([^"')]+)["']?\)/i.exec(bgImg);
+    if (!m) return;
+    let url = '';
+    try { url = new URL(m[1], location.href).href; } catch (_) { return; }
+    if (/\.svg(\?|$)/i.test(url)) return;
+    const tag = `${th.toFixed(2)}|${url}`;
+    if (bodyBgUrlProbed === tag) return;
+    bodyBgUrlProbed = tag;
+
+    const finish = (isWhite) => {
+      if (bodyBgUrlProbed !== tag || isWhite == null) return;
+      if (bodyBgImageIsWhite === isWhite) return;
+      bodyBgImageIsWhite = isWhite;
+      if (isWhite) detectAndApply(false);
+    };
+
+    const probe = new Image();
+    probe.onload = () => {
+      const v = sampleDrawableWhite(probe, probe.naturalWidth, probe.naturalHeight, th);
+      if (v === 'tainted') {
+        try {
+          chrome.runtime.sendMessage({ type: 'gg:sampleImg', url, threshold: th })
+            .catch(() => null)
+            .then((res) => { if (res && res.isWhite != null) finish(res.isWhite); })
+            .catch(() => {});
+        } catch (_) {}
+        return;
+      }
+      finish(v);
+    };
+    probe.src = url;
+  }
+
   function scanWhitePatches(force) {
     if (!document.body || lastWhiteDimFactor == null) return;
     const vw = window.innerWidth || 0;
     const vh = window.innerHeight || 0;
     const viewArea = vw * vh;
     const th = GG.clamp(settings.threshold, 0.55, 0.95);
+
+    // 0. Check tiled background-image on <body> (e.g. legacy Discuz!/cream paper tiles).
+    probeBodyBgImageWhite(th);
 
     // 1. Scan bright-white CSS containers first (tree order) on non-soft-dark pages.
     if (lastAction !== 'soft-dark') {
@@ -797,12 +843,16 @@
     } catch (_) {}
     window.addEventListener('popstate', () => {
       pageKey = GG.pageKeyFromUrl(location.href) || pageKey;
-      remoteImgBudget = 40;
+      bodyBgUrlProbed = '';
+    bodyBgImageIsWhite = null;
+    remoteImgBudget = 40;
       debounced();
     });
     window.addEventListener('hashchange', () => {
       pageKey = GG.pageKeyFromUrl(location.href) || pageKey;
-      remoteImgBudget = 40;
+      bodyBgUrlProbed = '';
+    bodyBgImageIsWhite = null;
+    remoteImgBudget = 40;
       debounced();
     });
   }

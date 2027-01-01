@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "GlareGuard (DisplayDial Mod)",
   "short_name": "GlareGuard",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Gently dims blinding-white legacy pages and white cards/images without inverting dark UI. Zero telemetry.",
   "minimum_chrome_version": "111",
   "icons": {
